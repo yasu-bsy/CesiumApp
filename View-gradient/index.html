@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cesium Basic - Nagoya Station</title>
+  <title>Cesium ion Asset 6248836</title>
 
   <link
     href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css"
@@ -33,7 +33,7 @@
       min-width: 260px;
     }
 
-    #visualizeBtn {
+    #deformBtn, #visualizeBtn {
       width: 100%;
       padding: 8px 10px;
       border: 1px solid #888;
@@ -44,7 +44,7 @@
       font-weight: 600;
     }
 
-    #clearVectorsBtn {
+    #visualizeBtn, #clearVectorsBtn {
       width: 100%;
       margin-top: 8px;
       padding: 8px 10px;
@@ -56,7 +56,7 @@
       font-weight: 600;
     }
 
-    #visualizeBtn:disabled {
+    #deformBtn:disabled, #visualizeBtn:disabled {
       opacity: 0.65;
       cursor: default;
     }
@@ -67,15 +67,48 @@
       color: #333;
       min-height: 1.4em;
     }
+
+    #slopeLegend {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #333;
+    }
+
+    #slopeLegendBar {
+      height: 10px;
+      margin-top: 4px;
+      border-radius: 3px;
+      background: linear-gradient(
+        to right,
+        #0080ff,
+        #00d9ff 25%,
+        #ffff00 50%,
+        #ff8c00 75%,
+        #ff2020
+      );
+    }
+
+    #slopeLegendLabels {
+      display: flex;
+      justify-content: space-between;
+    }
   </style>
 </head>
 <body>
   <div id="cesiumContainer"></div>
 
   <div id="panel">
+    <button id="deformBtn" type="button">縦方向デフォルメ: OFF</button>
     <button id="visualizeBtn" type="button">勾配ベクトルを可視化</button>
     <button id="clearVectorsBtn" type="button">ベクトル表示を削除</button>
-    <div id="status">ボタンを押すと名古屋駅周辺で計算します</div>
+    <div id="slopeLegend">
+      <div>勾配率コンター</div>
+      <div id="slopeLegendBar"></div>
+      <div id="slopeLegendLabels">
+        <span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%+</span>
+      </div>
+    </div>
+    <div id="status">Cesium ion Assetを読み込み中...</div>
   </div>
 
   <script>
@@ -88,77 +121,104 @@
     });
 
     const statusEl = document.getElementById("status");
+    const deformBtn = document.getElementById("deformBtn");
     const visualizeBtn = document.getElementById("visualizeBtn");
     const clearVectorsBtn = document.getElementById("clearVectorsBtn");
+    deformBtn.disabled = true;
     visualizeBtn.disabled = true;
-    statusEl.textContent = "地形データを読み込み中...";
+    statusEl.textContent = "Cesium ion Assetを読み込み中...";
 
-    const nagoya = {
-      lon: 136.8815,
-      lat: 35.1709
-    };
+    const ionAssetId = 6248836;
+    const terrainAssetId = 2767062;
 
     let slopeArrowEntities = [];
+    let slopeArrowBasePositions = [];
     let rectangleEntity = null;
     let cornerPointEntities = [];
     let selectedCorners = [];
     let selectedRectangle = null;
-
-    const stationEntity = viewer.entities.add({
-      position: Cesium.Cartesian3.fromDegrees(nagoya.lon, nagoya.lat, 20),
-      point: {
-        pixelSize: 10,
-        color: Cesium.Color.RED,
-        outlineColor: Cesium.Color.WHITE,
-        outlineWidth: 2
-      },
-      label: {
-        text: "名古屋駅",
-        font: "16px sans-serif",
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: Cesium.Color.BLACK.withAlpha(0.6),
-        pixelOffset: new Cesium.Cartesian2(0, -26)
-      }
-    });
-
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(nagoya.lon, nagoya.lat, 1200),
-      orientation: {
-        heading: Cesium.Math.toRadians(0),
-        pitch: Cesium.Math.toRadians(-45),
-        roll: 0
-      },
-      duration: 1.8
-    });
+    let activeIonTileset = null;
+    let terrainReady = false;
+    let assetBaseModelMatrix = null;
+    let assetVerticalTransform = null;
+    let assetVerticalTransformInverse = null;
+    let assetDeformed = false;
 
     async function initializeTerrain() {
       try {
-        viewer.terrainProvider = await Cesium.CesiumTerrainProvider.fromIonAssetId(2767062);
-        statusEl.textContent = "ボタンを押すと名古屋駅周辺で計算します";
-        visualizeBtn.disabled = false;
+        viewer.terrainProvider = await Cesium.CesiumTerrainProvider.fromIonAssetId(terrainAssetId);
+        terrainReady = true;
       } catch (err) {
-        console.error("Terrain initialization failed:", err);
-        statusEl.textContent = "地形の読み込みに失敗しました";
+        console.error("Japan Regional Terrain initialization failed:", err);
       }
     }
 
-    initializeTerrain();
-
-    function cartographicFromMeterOffset(centerLonDeg, centerLatDeg, eastM, northM) {
-      const latRad = Cesium.Math.toRadians(centerLatDeg);
-      const metersPerDegLat = 111320.0;
-      const metersPerDegLon = metersPerDegLat * Math.cos(latRad);
-      const lon = centerLonDeg + eastM / metersPerDegLon;
-      const lat = centerLatDeg + northM / metersPerDegLat;
-      return Cesium.Cartographic.fromDegrees(lon, lat);
+    async function initializeIonAsset() {
+      try {
+        statusEl.textContent = "Cesium ion Asset " + ionAssetId + " を読み込み中...";
+        const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(ionAssetId);
+        activeIonTileset = viewer.scene.primitives.add(tileset);
+        await tileset.readyPromise;
+        assetBaseModelMatrix = Cesium.Matrix4.clone(tileset.modelMatrix);
+        const centerFrame = Cesium.Transforms.eastNorthUpToFixedFrame(
+          tileset.boundingSphere.center
+        );
+        const inverseCenterFrame = Cesium.Matrix4.inverse(
+          centerFrame,
+          new Cesium.Matrix4()
+        );
+        const localScale = Cesium.Matrix4.fromScale(
+          new Cesium.Cartesian3(1, 1, 5)
+        );
+        const localOffset = Cesium.Matrix4.fromTranslation(
+          new Cesium.Cartesian3(0, 0, 30)
+        );
+        const localDeformation = Cesium.Matrix4.multiply(
+          localOffset,
+          localScale,
+          new Cesium.Matrix4()
+        );
+        const frameToDeformation = Cesium.Matrix4.multiply(
+          centerFrame,
+          localDeformation,
+          new Cesium.Matrix4()
+        );
+        assetVerticalTransform = Cesium.Matrix4.multiply(
+          frameToDeformation,
+          inverseCenterFrame,
+          new Cesium.Matrix4()
+        );
+        assetVerticalTransformInverse = Cesium.Matrix4.inverse(
+          assetVerticalTransform,
+          new Cesium.Matrix4()
+        );
+        await viewer.zoomTo(tileset);
+        deformBtn.disabled = false;
+        statusEl.textContent = "Asset上を3点クリックして、勾配を計算する範囲を選択してください";
+      } catch (err) {
+        console.error("Cesium ion asset initialization failed:", err);
+      }
     }
+
+    async function initializeScene() {
+      await Promise.all([initializeTerrain(), initializeIonAsset()]);
+      if (terrainReady && activeIonTileset) {
+        statusEl.textContent = "Japan Regional Terrain上のAssetを3点クリックして、計算範囲を選択してください";
+      } else if (!terrainReady) {
+        statusEl.textContent = "Japan Regional Terrain の読み込みに失敗しました";
+      } else {
+        statusEl.textContent = "Asset " + ionAssetId + " の読み込みに失敗しました";
+      }
+    }
+
+    initializeScene();
 
     function clearSlopeVectors() {
       for (const entity of slopeArrowEntities) {
         viewer.entities.remove(entity);
       }
       slopeArrowEntities = [];
+      slopeArrowBasePositions = [];
     }
 
     function clearRectangle() {
@@ -172,16 +232,95 @@
       cornerPointEntities = [];
       selectedCorners = [];
       selectedRectangle = null;
+      visualizeBtn.disabled = true;
     }
 
-    function pickGroundPosition(screenPosition) {
+    function setAssetDeformation(enabled) {
+      if (!activeIonTileset || !assetBaseModelMatrix || !assetVerticalTransform ||
+          !assetVerticalTransformInverse) {
+        return;
+      }
+
+      assetDeformed = enabled;
+      activeIonTileset.modelMatrix = enabled
+        ? Cesium.Matrix4.multiply(
+            assetVerticalTransform,
+            assetBaseModelMatrix,
+            new Cesium.Matrix4()
+          )
+        : Cesium.Matrix4.clone(assetBaseModelMatrix);
+      deformBtn.textContent = enabled
+        ? "縦方向デフォルメ: ON (5倍・上方30m)"
+        : "縦方向デフォルメ: OFF";
+      for (let i = 0; i < slopeArrowEntities.length; i++) {
+        slopeArrowEntities[i].polyline.positions = slopeArrowBasePositions[i].map(
+          function(position) {
+            return enabled
+              ? Cesium.Matrix4.multiplyByPoint(
+                  assetVerticalTransform,
+                  position,
+                  new Cesium.Cartesian3()
+                )
+              : Cesium.Cartesian3.clone(position);
+          }
+        );
+      }
+      clearRectangle();
+      viewer.scene.requestRender();
+      statusEl.textContent = enabled
+        ? "Assetを縦方向5倍・上方30mで表示しています。ベクトルも追従します"
+        : "デフォルメを解除しました。ベクトルを元の位置で表示しています";
+    }
+
+    function pickAssetPosition(screenPosition) {
       const scene = viewer.scene;
-      const ray = viewer.camera.getPickRay(screenPosition);
-      if (!Cesium.defined(ray)) {
+      const picked = scene.pick(screenPosition);
+      if (!Cesium.defined(picked)) {
         return undefined;
       }
-      // Always pick from terrain surface to avoid selecting entities or other primitives.
-      return scene.globe.pick(ray, scene);
+
+      const pickedTileset = picked.tileset ||
+        (picked.primitive && picked.primitive.tileset) ||
+        picked.primitive ||
+        picked;
+      if (pickedTileset !== activeIonTileset || !scene.pickPositionSupported) {
+        return undefined;
+      }
+
+      return scene.pickPosition(screenPosition);
+    }
+
+    function slopeColor(normalizedSlope) {
+      const stops = [
+        { value: 0, color: Cesium.Color.fromCssColorString("#0080ff") },
+        { value: 0.25, color: Cesium.Color.fromCssColorString("#00d9ff") },
+        { value: 0.5, color: Cesium.Color.fromCssColorString("#ffff00") },
+        { value: 0.75, color: Cesium.Color.fromCssColorString("#ff8c00") },
+        { value: 1, color: Cesium.Color.fromCssColorString("#ff2020") }
+      ];
+      const clampedSlope = Math.max(0, Math.min(1, normalizedSlope));
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (clampedSlope <= stops[i + 1].value) {
+          const interval = stops[i + 1].value - stops[i].value;
+          const weight = (clampedSlope - stops[i].value) / interval;
+          return Cesium.Color.lerp(
+            stops[i].color,
+            stops[i + 1].color,
+            weight,
+            new Cesium.Color()
+          );
+        }
+      }
+      return Cesium.Color.clone(stops[stops.length - 1].color);
+    }
+
+    function updateSlopeLegend(minSlopePercent, maxSlopePercent) {
+      const labels = document.getElementById("slopeLegendLabels").children;
+      const range = maxSlopePercent - minSlopePercent;
+      for (let i = 0; i < labels.length; i++) {
+        const value = minSlopePercent + range * i / (labels.length - 1);
+        labels[i].textContent = value.toFixed(2) + "%";
+      }
     }
 
     function buildRectangleFromThreePoints(p1, p2, p3) {
@@ -244,18 +383,23 @@
         polygon: {
           hierarchy: rectDef.cornersWorld,
           material: Cesium.Color.CYAN.withAlpha(0.25),
-          classificationType: Cesium.ClassificationType.TERRAIN
+          classificationType: Cesium.ClassificationType.BOTH
         }
       });
     }
 
     async function visualizeSlopeVector() {
       visualizeBtn.disabled = true;
+      deformBtn.disabled = true;
       statusEl.textContent = "選択した長方形内を 1m 格子で計算中...";
 
       try {
         if (!selectedRectangle) {
-          statusEl.textContent = "先に地表を3点クリックして長方形を作成してください";
+          statusEl.textContent = "先にAssetを3点クリックして長方形を作成してください";
+          return;
+        }
+        if (!terrainReady) {
+          statusEl.textContent = "Japan Regional Terrain の読み込み完了後に実行してください";
           return;
         }
 
@@ -273,27 +417,44 @@
         const cellsY = Math.max(1, Math.round(heightMeters / cellSizeMeters));
         const nodeCountX = cellsX + 1;
         const nodeCountY = cellsY + 1;
+        const nodeCount = nodeCountX * nodeCountY;
+        if (nodeCount > 25000) {
+          statusEl.textContent = "選択範囲が大きすぎます。より小さい長方形を選択してください";
+          return;
+        }
         const cellSizeEast = widthMeters / cellsX;
         const cellSizeNorth = heightMeters / cellsY;
 
-        const baseCarto = Cesium.Cartographic.fromCartesian(selectedCorners[0]);
-        const baseHeight = Cesium.defined(baseCarto) && Number.isFinite(baseCarto.height) ? baseCarto.height : 0;
-
-        const nodeCartographics = [];
+        const samplingPositions = [];
         for (let j = 0; j < nodeCountY; j++) {
           for (let i = 0; i < nodeCountX; i++) {
             const nodeRectX = i * cellSizeEast;
             const nodeRectY = j * cellSizeNorth;
-            const nodeWorld = selectedRectangle.enuToWorld(
+            samplingPositions.push(selectedRectangle.enuToWorld(
               selectedRectangle.rectLocalToEnu(nodeRectX, nodeRectY, 0)
-            );
-            nodeCartographics.push(Cesium.Cartographic.fromCartesian(nodeWorld));
+            ));
           }
         }
 
-        const sampledNodes = await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, nodeCartographics);
-        if (sampledNodes.some(function(p) { return !Number.isFinite(p.height); })) {
-          statusEl.textContent = "地形サンプルに欠損があり計算できません";
+        const globeWasVisible = viewer.scene.globe.show;
+        viewer.scene.globe.show = false;
+        rectangleEntity.show = false;
+        for (const entity of cornerPointEntities) {
+          entity.show = false;
+        }
+        let sampledNodes;
+        try {
+          sampledNodes = await viewer.scene.clampToHeightMostDetailed(samplingPositions);
+        } finally {
+          viewer.scene.globe.show = globeWasVisible;
+          rectangleEntity.show = true;
+          for (const entity of cornerPointEntities) {
+            entity.show = true;
+          }
+        }
+
+        if (sampledNodes.length !== nodeCount) {
+          statusEl.textContent = "Asset 6248836 の高さを取得できませんでした";
           return;
         }
 
@@ -301,74 +462,160 @@
         for (let j = 0; j < nodeCountY; j++) {
           const row = [];
           for (let i = 0; i < nodeCountX; i++) {
-            row.push(sampledNodes[j * nodeCountX + i].height);
+            const position = sampledNodes[j * nodeCountX + i];
+            row.push(Cesium.defined(position)
+              ? Cesium.Cartographic.fromCartesian(position).height
+              : undefined);
           }
           heights.push(row);
         }
 
-        let renderedCount = 0;
-        const arrowScale = Math.max(0.2, Math.min(cellSizeEast, cellSizeNorth) * 0.45);
+        const cellGradients = Array.from(
+          { length: cellsY },
+          function() { return Array(cellsX); }
+        );
+        let minSlopePercent = Number.POSITIVE_INFINITY;
+        let maxSlopePercent = Number.NEGATIVE_INFINITY;
         for (let j = 0; j < cellsY; j++) {
           for (let i = 0; i < cellsX; i++) {
             const z00 = heights[j][i];
             const z10 = heights[j][i + 1];
             const z01 = heights[j + 1][i];
             const z11 = heights[j + 1][i + 1];
+            if (![z00, z10, z01, z11].every(Number.isFinite)) {
+              continue;
+            }
 
             const dzdx = ((z10 - z00) + (z11 - z01)) * 0.5 / cellSizeEast;
             const dzdy = ((z01 - z00) + (z11 - z10)) * 0.5 / cellSizeNorth;
+            const slopePercent = Math.hypot(dzdx, dzdy) * 100;
+            cellGradients[j][i] = {
+              dzdx: dzdx,
+              dzdy: dzdy,
+              slopePercent: slopePercent
+            };
+            minSlopePercent = Math.min(minSlopePercent, slopePercent);
+            maxSlopePercent = Math.max(maxSlopePercent, slopePercent);
+          }
+        }
 
-            const downhillLocal = new Cesium.Cartesian3(-dzdx, -dzdy, 0.0);
-            const downhillMag = Cesium.Cartesian3.magnitude(downhillLocal);
-            if (downhillMag < 1e-10) {
+        if (!Number.isFinite(minSlopePercent) || !Number.isFinite(maxSlopePercent)) {
+          statusEl.textContent = "Asset上で勾配を計算できる4点がありません";
+          return;
+        }
+        updateSlopeLegend(minSlopePercent, maxSlopePercent);
+
+        let renderedCount = 0;
+        const arrowScale = Math.max(0.2, Math.min(cellSizeEast, cellSizeNorth) * 0.45);
+        for (let j = 0; j < cellsY; j++) {
+          for (let i = 0; i < cellsX; i++) {
+            const gradient = cellGradients[j][i];
+            if (!gradient || gradient.slopePercent < 1e-10) {
               continue;
             }
+
+            const downhillLocal = new Cesium.Cartesian3(
+              -gradient.dzdx,
+              -gradient.dzdy,
+              0.0
+            );
             Cesium.Cartesian3.normalize(downhillLocal, downhillLocal);
+            const slopeRange = maxSlopePercent - minSlopePercent;
+            const normalizedSlope = slopeRange > 1e-10
+              ? (gradient.slopePercent - minSlopePercent) / slopeRange
+              : 0.5;
+            const arrowColor = slopeColor(normalizedSlope);
 
-            const cellCenterRectX = (i + 0.5) * cellSizeEast;
-            const cellCenterRectY = (j + 0.5) * cellSizeNorth;
-            const cellCenterHeight = (z00 + z10 + z01 + z11) * 0.25;
-
-            const cellCenterEnu = selectedRectangle.rectLocalToEnu(cellCenterRectX, cellCenterRectY, 0);
             const downhillEnu2d = selectedRectangle.rectLocalToEnu(downhillLocal.x, downhillLocal.y, 0);
-            const downhillEnu = new Cesium.Cartesian3(downhillEnu2d.x, downhillEnu2d.y, 0);
-            Cesium.Cartesian3.normalize(downhillEnu, downhillEnu);
-
-            const startLocal = new Cesium.Cartesian3(
-              cellCenterEnu.x,
-              cellCenterEnu.y,
-              cellCenterHeight - baseHeight + 0.2
+            const downhillWorld = Cesium.Matrix4.multiplyByPointAsVector(
+              selectedRectangle.enu,
+              new Cesium.Cartesian3(downhillEnu2d.x, downhillEnu2d.y, 0),
+              new Cesium.Cartesian3()
             );
-            const endLocal = new Cesium.Cartesian3(
-              cellCenterEnu.x + downhillEnu.x * arrowScale,
-              cellCenterEnu.y + downhillEnu.y * arrowScale,
-              cellCenterHeight - baseHeight + 0.2
+            Cesium.Cartesian3.normalize(downhillWorld, downhillWorld);
+
+            const sampledCellPositions = [
+              sampledNodes[j * nodeCountX + i],
+              sampledNodes[j * nodeCountX + i + 1],
+              sampledNodes[(j + 1) * nodeCountX + i],
+              sampledNodes[(j + 1) * nodeCountX + i + 1]
+            ];
+            const cellCenterWorld = new Cesium.Cartesian3(
+              sampledCellPositions.reduce(function(sum, position) { return sum + position.x; }, 0) * 0.25,
+              sampledCellPositions.reduce(function(sum, position) { return sum + position.y; }, 0) * 0.25,
+              sampledCellPositions.reduce(function(sum, position) { return sum + position.z; }, 0) * 0.25
+            );
+            const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(
+              cellCenterWorld,
+              new Cesium.Cartesian3()
+            );
+            const displayOffset = Cesium.Cartesian3.multiplyByScalar(
+              up,
+              0.75,
+              new Cesium.Cartesian3()
+            );
+            const startWorld = Cesium.Cartesian3.add(
+              cellCenterWorld,
+              displayOffset,
+              new Cesium.Cartesian3()
+            );
+            const endWorld = Cesium.Cartesian3.add(
+              startWorld,
+              Cesium.Cartesian3.multiplyByScalar(
+                downhillWorld,
+                arrowScale,
+                new Cesium.Cartesian3()
+              ),
+              new Cesium.Cartesian3()
             );
 
-            const startWorld = selectedRectangle.enuToWorld(startLocal);
-            const endWorld = selectedRectangle.enuToWorld(endLocal);
-
+            const basePositions = [startWorld, endWorld].map(function(position) {
+              return assetDeformed
+                ? Cesium.Matrix4.multiplyByPoint(
+                    assetVerticalTransformInverse,
+                    position,
+                    new Cesium.Cartesian3()
+                  )
+                : Cesium.Cartesian3.clone(position);
+            });
+            slopeArrowBasePositions.push(basePositions);
             slopeArrowEntities.push(viewer.entities.add({
+              name: "勾配 " + gradient.slopePercent.toFixed(2) + "%",
               polyline: {
                 positions: [startWorld, endWorld],
-                width: 4,
-                material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.YELLOW)
+                width: 6,
+                arcType: Cesium.ArcType.NONE,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                material: new Cesium.PolylineArrowMaterialProperty(
+                  arrowColor
+                ),
+                depthFailMaterial: new Cesium.PolylineArrowMaterialProperty(
+                  arrowColor.withAlpha(0.7)
+                )
               }
             }));
             renderedCount++;
           }
         }
 
-        statusEl.textContent = "可視化完了: " + renderedCount + " 本の勾配ベクトル";
+        statusEl.textContent = renderedCount > 0
+          ? "可視化完了: " + renderedCount +
+            " 本 / 勾配 " + minSlopePercent.toFixed(2) + "〜" +
+            maxSlopePercent.toFixed(2) + "%"
+          : "矢印を生成できません。Asset上で3点を取り直してください";
       } catch (err) {
         console.error(err);
         statusEl.textContent = "エラー: " + (err && err.message ? err.message : String(err));
       } finally {
         visualizeBtn.disabled = false;
+        deformBtn.disabled = !activeIonTileset;
       }
     }
 
     visualizeBtn.addEventListener("click", visualizeSlopeVector);
+    deformBtn.addEventListener("click", function() {
+      setAssetDeformation(!assetDeformed);
+    });
     clearVectorsBtn.addEventListener("click", function() {
       clearSlopeVectors();
       statusEl.textContent = "ベクトル表示を削除しました";
@@ -376,14 +623,14 @@
 
     const clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     clickHandler.setInputAction(function(click) {
-      if (!viewer.terrainProvider || !viewer.terrainProvider.availability) {
-        statusEl.textContent = "地形データの読み込み完了後にクリックしてください";
+      if (!activeIonTileset) {
+        statusEl.textContent = "Assetの読み込み完了後にクリックしてください";
         return;
       }
 
-      const pickedPosition = pickGroundPosition(click.position);
+      const pickedPosition = pickAssetPosition(click.position);
       if (!Cesium.defined(pickedPosition)) {
-        statusEl.textContent = "Japan Regional Terrain の地表をクリックしてください";
+        statusEl.textContent = "表示中のAsset表面をクリックしてください";
         return;
       }
 
@@ -424,7 +671,8 @@
 
       selectedRectangle = rectDef;
       drawRectangleFromDefinition(rectDef);
-      statusEl.textContent = "長方形を作成しました。次の3点クリックで更新します";
+      visualizeBtn.disabled = false;
+      statusEl.textContent = "長方形を作成しました。「勾配ベクトルを可視化」を押してください";
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
   </script>
 </body>
