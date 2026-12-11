@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cesium ion Asset 6248836</title>
+  <title>Cesium ion Assets 6248836 / 6252588</title>
 
   <link
     href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css"
@@ -30,33 +30,34 @@
       padding: 10px 12px;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
       font-family: "Segoe UI", sans-serif;
-      min-width: 260px;
+      width: 220px;
+      box-sizing: border-box;
     }
 
-    #deformBtn, #visualizeBtn {
+    #deformBtn, #nextAssetBtn, #visualizeBtn {
       width: 100%;
-      padding: 8px 10px;
+      padding: 7px 8px;
       border: 1px solid #888;
       border-radius: 6px;
       background: #f5f5f5;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
     }
 
-    #visualizeBtn, #clearVectorsBtn {
+    #deformBtn, #visualizeBtn, #clearVectorsBtn {
       width: 100%;
       margin-top: 8px;
-      padding: 8px 10px;
+      padding: 7px 8px;
       border: 1px solid #888;
       border-radius: 6px;
       background: #f5f5f5;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
     }
 
-    #deformBtn:disabled, #visualizeBtn:disabled {
+    #deformBtn:disabled, #nextAssetBtn:disabled, #visualizeBtn:disabled {
       opacity: 0.65;
       cursor: default;
     }
@@ -98,6 +99,7 @@
   <div id="cesiumContainer"></div>
 
   <div id="panel">
+    <button id="nextAssetBtn" type="button">次のAssetへ →</button>
     <button id="deformBtn" type="button">縦方向デフォルメ: OFF</button>
     <button id="visualizeBtn" type="button">勾配ベクトルを可視化</button>
     <button id="clearVectorsBtn" type="button">ベクトル表示を削除</button>
@@ -121,19 +123,24 @@
     });
 
     const statusEl = document.getElementById("status");
+    const nextAssetBtn = document.getElementById("nextAssetBtn");
     const deformBtn = document.getElementById("deformBtn");
     const visualizeBtn = document.getElementById("visualizeBtn");
     const clearVectorsBtn = document.getElementById("clearVectorsBtn");
+    nextAssetBtn.disabled = true;
     deformBtn.disabled = true;
     visualizeBtn.disabled = true;
     statusEl.textContent = "Cesium ion Assetを読み込み中...";
 
-    const ionAssetId = 6248836;
+    const ionAssetIds = [6248836, 6252588];
+    const ionAssetEntries = [];
+    let activeAssetIndex = 0;
     const terrainAssetId = 2767062;
 
     let slopeArrowEntities = [];
     let slopeArrowBasePositions = [];
     let rectangleEntity = null;
+    let rubberBandEntity = null;
     let cornerPointEntities = [];
     let selectedCorners = [];
     let selectedRectangle = null;
@@ -153,13 +160,13 @@
       }
     }
 
-    async function initializeIonAsset() {
+    async function initializeIonAsset(assetId) {
       try {
-        statusEl.textContent = "Cesium ion Asset " + ionAssetId + " を読み込み中...";
-        const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(ionAssetId);
-        activeIonTileset = viewer.scene.primitives.add(tileset);
+        statusEl.textContent = "Cesium ion Asset " + assetId + " を読み込み中...";
+        const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(assetId);
+        viewer.scene.primitives.add(tileset);
         await tileset.readyPromise;
-        assetBaseModelMatrix = Cesium.Matrix4.clone(tileset.modelMatrix);
+        const baseModelMatrix = Cesium.Matrix4.clone(tileset.modelMatrix);
         const centerFrame = Cesium.Transforms.eastNorthUpToFixedFrame(
           tileset.boundingSphere.center
         );
@@ -183,31 +190,45 @@
           localDeformation,
           new Cesium.Matrix4()
         );
-        assetVerticalTransform = Cesium.Matrix4.multiply(
+        const verticalTransform = Cesium.Matrix4.multiply(
           frameToDeformation,
           inverseCenterFrame,
           new Cesium.Matrix4()
         );
-        assetVerticalTransformInverse = Cesium.Matrix4.inverse(
-          assetVerticalTransform,
+        const verticalTransformInverse = Cesium.Matrix4.inverse(
+          verticalTransform,
           new Cesium.Matrix4()
         );
-        await viewer.zoomTo(tileset);
-        deformBtn.disabled = false;
-        statusEl.textContent = "Asset上を3点クリックして、勾配を計算する範囲を選択してください";
+        tileset.show = false;
+        ionAssetEntries.push({
+          id: assetId,
+          tileset: tileset,
+          baseModelMatrix: baseModelMatrix,
+          verticalTransform: verticalTransform,
+          verticalTransformInverse: verticalTransformInverse
+        });
       } catch (err) {
-        console.error("Cesium ion asset initialization failed:", err);
+        console.error("Cesium ion asset " + assetId + " initialization failed:", err);
       }
     }
 
     async function initializeScene() {
-      await Promise.all([initializeTerrain(), initializeIonAsset()]);
-      if (terrainReady && activeIonTileset) {
+      await Promise.all([
+        initializeTerrain(),
+        ...ionAssetIds.map(initializeIonAsset)
+      ]);
+      ionAssetEntries.sort(function(a, b) {
+        return ionAssetIds.indexOf(a.id) - ionAssetIds.indexOf(b.id);
+      });
+      if (terrainReady && ionAssetEntries.length > 0) {
+        await showAsset(0);
+        nextAssetBtn.disabled = ionAssetEntries.length < 2;
+        deformBtn.disabled = false;
         statusEl.textContent = "Japan Regional Terrain上のAssetを3点クリックして、計算範囲を選択してください";
       } else if (!terrainReady) {
         statusEl.textContent = "Japan Regional Terrain の読み込みに失敗しました";
       } else {
-        statusEl.textContent = "Asset " + ionAssetId + " の読み込みに失敗しました";
+        statusEl.textContent = "Cesium ion Asset の読み込みに失敗しました";
       }
     }
 
@@ -233,6 +254,56 @@
       selectedCorners = [];
       selectedRectangle = null;
       visualizeBtn.disabled = true;
+      clearRubberBand();
+    }
+
+    function clearRubberBand() {
+      if (rubberBandEntity) {
+        viewer.entities.remove(rubberBandEntity);
+        rubberBandEntity = null;
+      }
+    }
+
+    async function showAsset(index) {
+      const entry = ionAssetEntries[index];
+      if (!entry) {
+        return;
+      }
+
+      clearSlopeVectors();
+      clearRectangle();
+      for (const asset of ionAssetEntries) {
+        asset.tileset.show = asset === entry;
+      }
+      activeAssetIndex = index;
+      activeIonTileset = entry.tileset;
+      assetBaseModelMatrix = entry.baseModelMatrix;
+      assetVerticalTransform = entry.verticalTransform;
+      assetVerticalTransformInverse = entry.verticalTransformInverse;
+      activeIonTileset.modelMatrix = assetDeformed
+        ? Cesium.Matrix4.multiply(
+            assetVerticalTransform,
+            assetBaseModelMatrix,
+            new Cesium.Matrix4()
+          )
+        : Cesium.Matrix4.clone(assetBaseModelMatrix);
+      const nextEntry = ionAssetEntries[(index + 1) % ionAssetEntries.length];
+      nextAssetBtn.textContent = "次のAssetへ → " + nextEntry.id;
+      const zoomSphere = Cesium.BoundingSphere.transform(
+        activeIonTileset.boundingSphere,
+        activeIonTileset.modelMatrix,
+        new Cesium.BoundingSphere()
+      );
+      await viewer.camera.flyToBoundingSphere(zoomSphere, {
+        duration: 1.8,
+        offset: new Cesium.HeadingPitchRange(
+          Cesium.Math.toRadians(0),
+          Cesium.Math.toRadians(-45),
+          zoomSphere.radius * 1.35 / Math.sin(Cesium.Math.toRadians(45))
+        )
+      });
+      statusEl.textContent = "Asset " + entry.id +
+        " を表示しました。Asset上を3点クリックしてください";
     }
 
     function setAssetDeformation(enabled) {
@@ -274,20 +345,56 @@
 
     function pickAssetPosition(screenPosition) {
       const scene = viewer.scene;
-      const picked = scene.pick(screenPosition);
-      if (!Cesium.defined(picked)) {
-        return undefined;
+      const overlayEntities = [];
+      if (rubberBandEntity) {
+        overlayEntities.push(rubberBandEntity);
       }
-
-      const pickedTileset = picked.tileset ||
-        (picked.primitive && picked.primitive.tileset) ||
-        picked.primitive ||
-        picked;
-      if (pickedTileset !== activeIonTileset || !scene.pickPositionSupported) {
-        return undefined;
+      if (rectangleEntity) {
+        overlayEntities.push(rectangleEntity);
       }
+      overlayEntities.push(...cornerPointEntities, ...slopeArrowEntities);
+      const previousShowState = overlayEntities.map(function(entity) {
+        const visible = entity.show;
+        entity.show = false;
+        return visible;
+      });
 
-      return scene.pickPosition(screenPosition);
+      try {
+        const picked = scene.pick(screenPosition);
+        if (!Cesium.defined(picked)) {
+          return undefined;
+        }
+
+        const pickedTileset = picked.tileset ||
+          (picked.primitive && picked.primitive.tileset) ||
+          picked.primitive ||
+          picked;
+        if (pickedTileset === activeIonTileset && scene.pickPositionSupported) {
+          return scene.pickPosition(screenPosition);
+        }
+
+        const ray = viewer.camera.getPickRay(screenPosition);
+        if (!Cesium.defined(ray)) {
+          return undefined;
+        }
+        const rayPick = scene.pickFromRay(
+          ray,
+          overlayEntities
+        );
+        if (!Cesium.defined(rayPick) || !Cesium.defined(rayPick.object)) {
+          return undefined;
+        }
+        const rayTileset = rayPick.object.tileset ||
+          (rayPick.object.primitive && rayPick.object.primitive.tileset) ||
+          rayPick.object.primitive ||
+          rayPick.object;
+        return rayTileset === activeIonTileset ? rayPick.position : undefined;
+      } finally {
+        for (let i = 0; i < overlayEntities.length; i++) {
+          overlayEntities[i].show = previousShowState[i];
+        }
+        scene.requestRender();
+      }
     }
 
     function slopeColor(normalizedSlope) {
@@ -380,10 +487,134 @@
 
     function drawRectangleFromDefinition(rectDef) {
       rectangleEntity = viewer.entities.add({
+        allowPicking: false,
         polygon: {
           hierarchy: rectDef.cornersWorld,
           material: Cesium.Color.CYAN.withAlpha(0.25),
+          outline: true,
+          outlineColor: Cesium.Color.CYAN.withAlpha(0.95),
           classificationType: Cesium.ClassificationType.BOTH
+        }
+      });
+    }
+
+    function liftToDisplayHeight(position, offsetMeters) {
+      const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(
+        position,
+        new Cesium.Cartesian3()
+      );
+      return Cesium.Cartesian3.add(
+        position,
+        Cesium.Cartesian3.multiplyByScalar(
+          up,
+          offsetMeters,
+          new Cesium.Cartesian3()
+        ),
+        new Cesium.Cartesian3()
+      );
+    }
+
+    function projectPointToAsset(position) {
+      const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(
+        position,
+        new Cesium.Cartesian3()
+      );
+      const ray = new Cesium.Ray(
+        Cesium.Cartesian3.add(
+          position,
+          Cesium.Cartesian3.multiplyByScalar(up, 1000, new Cesium.Cartesian3()),
+          new Cesium.Cartesian3()
+        ),
+        Cesium.Cartesian3.negate(up, new Cesium.Cartesian3())
+      );
+      const picked = viewer.scene.pickFromRay(
+        ray,
+        [rubberBandEntity].filter(Cesium.defined)
+      );
+      if (!Cesium.defined(picked) || !Cesium.defined(picked.position) ||
+          !Cesium.defined(picked.object)) {
+        return position;
+      }
+      const pickedTileset = picked.object.tileset ||
+        (picked.object.primitive && picked.object.primitive.tileset) ||
+        picked.object.primitive ||
+        picked.object;
+      return pickedTileset === activeIonTileset ? picked.position : position;
+    }
+
+    function assetSurfaceLine(start, end) {
+      const length = Cesium.Cartesian3.distance(start, end);
+      const segmentCount = Math.max(1, Math.min(200, Math.ceil(length / 0.5)));
+      const positions = [];
+      for (let i = 0; i <= segmentCount; i++) {
+        const interpolated = Cesium.Cartesian3.lerp(
+          start,
+          end,
+          i / segmentCount,
+          new Cesium.Cartesian3()
+        );
+        positions.push(liftToDisplayHeight(projectPointToAsset(interpolated), 0.05));
+      }
+      return positions;
+    }
+
+    function assetSurfaceRectangle(cornersWorld) {
+      const positions = [];
+      for (let i = 0; i < cornersWorld.length; i++) {
+        positions.push(...assetSurfaceLine(
+          cornersWorld[i],
+          cornersWorld[(i + 1) % cornersWorld.length]
+        ));
+      }
+      return positions;
+    }
+
+    function drawRubberBand(cursorPosition) {
+      clearRubberBand();
+      if (selectedCorners.length === 0 || selectedCorners.length >= 3) {
+        return;
+      }
+
+      if (selectedCorners.length === 1) {
+        rubberBandEntity = viewer.entities.add({
+          allowPicking: false,
+          polyline: {
+            positions: [
+              ...assetSurfaceLine(selectedCorners[0], cursorPosition)
+            ],
+            width: 5,
+            material: new Cesium.PolylineOutlineMaterialProperty({
+              color: Cesium.Color.CYAN,
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 2
+            }),
+            arcType: Cesium.ArcType.NONE,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
+        });
+        return;
+      }
+
+      const rectDef = buildRectangleFromThreePoints(
+        selectedCorners[0],
+        selectedCorners[1],
+        cursorPosition
+      );
+      if (!rectDef) {
+        return;
+      }
+      rubberBandEntity = viewer.entities.add({
+        allowPicking: false,
+        polyline: {
+          positions: assetSurfaceRectangle(rectDef.cornersWorld),
+          width: 5,
+          material: new Cesium.PolylineOutlineMaterialProperty({
+            color: Cesium.Color.CYAN,
+            outlineColor: Cesium.Color.BLACK,
+            outlineWidth: 2
+          }),
+          arcType: Cesium.ArcType.NONE,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
         }
       });
     }
@@ -391,6 +622,7 @@
     async function visualizeSlopeVector() {
       visualizeBtn.disabled = true;
       deformBtn.disabled = true;
+      nextAssetBtn.disabled = true;
       statusEl.textContent = "選択した長方形内を 1m 格子で計算中...";
 
       try {
@@ -454,7 +686,7 @@
         }
 
         if (sampledNodes.length !== nodeCount) {
-          statusEl.textContent = "Asset 6248836 の高さを取得できませんでした";
+          statusEl.textContent = "表示中のAssetの高さを取得できませんでした";
           return;
         }
 
@@ -609,10 +841,28 @@
       } finally {
         visualizeBtn.disabled = false;
         deformBtn.disabled = !activeIonTileset;
+        nextAssetBtn.disabled = ionAssetEntries.length < 2;
       }
     }
 
     visualizeBtn.addEventListener("click", visualizeSlopeVector);
+    nextAssetBtn.addEventListener("click", async function() {
+      if (ionAssetEntries.length < 2) {
+        return;
+      }
+      nextAssetBtn.disabled = true;
+      deformBtn.disabled = true;
+      try {
+        const nextIndex = (activeAssetIndex + 1) % ionAssetEntries.length;
+        await showAsset(nextIndex);
+      } catch (err) {
+        console.error("Asset switch failed:", err);
+        statusEl.textContent = "Assetの切替に失敗しました";
+      } finally {
+        nextAssetBtn.disabled = false;
+        deformBtn.disabled = !activeIonTileset;
+      }
+    });
     deformBtn.addEventListener("click", function() {
       setAssetDeformation(!assetDeformed);
     });
@@ -640,6 +890,7 @@
 
       selectedCorners.push(pickedPosition);
       cornerPointEntities.push(viewer.entities.add({
+        allowPicking: false,
         position: pickedPosition,
         point: {
           pixelSize: 8,
@@ -670,10 +921,24 @@
       }
 
       selectedRectangle = rectDef;
+      clearRubberBand();
       drawRectangleFromDefinition(rectDef);
       visualizeBtn.disabled = false;
       statusEl.textContent = "長方形を作成しました。「勾配ベクトルを可視化」を押してください";
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    clickHandler.setInputAction(function(movement) {
+      if (selectedCorners.length === 0 || selectedCorners.length >= 3 ||
+          !activeIonTileset) {
+        return;
+      }
+      const cursorPosition = pickAssetPosition(movement.endPosition);
+      if (Cesium.defined(cursorPosition)) {
+        drawRubberBand(cursorPosition);
+      } else {
+        clearRubberBand();
+      }
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   </script>
 </body>
 </html>
