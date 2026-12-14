@@ -62,6 +62,25 @@
       cursor: default;
     }
 
+    #gridPitchControl, #floorAngleControl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    #gridPitch, #floorAngle {
+      flex: 1;
+      min-width: 0;
+      padding: 5px 6px;
+      border: 1px solid #888;
+      border-radius: 5px;
+      background: #fff;
+      font-size: 12px;
+    }
+
     #status {
       margin-top: 8px;
       font-size: 12px;
@@ -101,6 +120,25 @@
   <div id="panel">
     <button id="nextAssetBtn" type="button">次のAssetへ →</button>
     <button id="deformBtn" type="button">縦方向デフォルメ: OFF</button>
+    <label id="gridPitchControl" for="gridPitch">
+      グリッド間隔
+      <select id="gridPitch">
+        <option value="1" selected>1 m</option>
+        <option value="3">3 m</option>
+        <option value="5">5 m</option>
+        <option value="10">10 m</option>
+      </select>
+    </label>
+    <label id="floorAngleControl" for="floorAngle">
+      床面許容傾斜
+      <select id="floorAngle">
+        <option value="5">5°</option>
+        <option value="10">10°</option>
+        <option value="15" selected>15°</option>
+        <option value="20">20°</option>
+        <option value="30">30°</option>
+      </select>
+    </label>
     <button id="visualizeBtn" type="button">勾配ベクトルを可視化</button>
     <button id="clearVectorsBtn" type="button">ベクトル表示を削除</button>
     <div id="slopeLegend">
@@ -125,6 +163,8 @@
     const statusEl = document.getElementById("status");
     const nextAssetBtn = document.getElementById("nextAssetBtn");
     const deformBtn = document.getElementById("deformBtn");
+    const gridPitchSelect = document.getElementById("gridPitch");
+    const floorAngleSelect = document.getElementById("floorAngle");
     const visualizeBtn = document.getElementById("visualizeBtn");
     const clearVectorsBtn = document.getElementById("clearVectorsBtn");
     nextAssetBtn.disabled = true;
@@ -623,7 +663,11 @@
       visualizeBtn.disabled = true;
       deformBtn.disabled = true;
       nextAssetBtn.disabled = true;
-      statusEl.textContent = "選択した長方形内を 1m 格子で計算中...";
+      gridPitchSelect.disabled = true;
+      floorAngleSelect.disabled = true;
+      const gridPitchMeters = Number(gridPitchSelect.value);
+      const floorAngleDegrees = Number(floorAngleSelect.value);
+      statusEl.textContent = "選択した長方形内を " + gridPitchMeters + " m 格子で計算中...";
 
       try {
         if (!selectedRectangle) {
@@ -637,10 +681,11 @@
 
         clearSlopeVectors();
 
-        const cellSizeMeters = 1;
+        const cellSizeMeters = gridPitchMeters;
         const widthMeters = selectedRectangle.length;
         const heightMeters = selectedRectangle.width;
-        if (!Number.isFinite(widthMeters) || !Number.isFinite(heightMeters) || widthMeters < 0.2 || heightMeters < 0.2) {
+        if (!Number.isFinite(widthMeters) || !Number.isFinite(heightMeters) ||
+            widthMeters < cellSizeMeters || heightMeters < cellSizeMeters) {
           statusEl.textContent = "長方形が小さすぎるため計算できません";
           return;
         }
@@ -651,7 +696,9 @@
         const nodeCountY = cellsY + 1;
         const nodeCount = nodeCountX * nodeCountY;
         if (nodeCount > 25000) {
-          statusEl.textContent = "選択範囲が大きすぎます。より小さい長方形を選択してください";
+          statusEl.textContent = gridPitchMeters +
+            " mピッチでは選択範囲が大きすぎます（" + nodeCount.toLocaleString() +
+            "点）。より小さい長方形か大きいピッチを選択してください";
           return;
         }
         const cellSizeEast = widthMeters / cellsX;
@@ -708,6 +755,7 @@
         );
         let minSlopePercent = Number.POSITIVE_INFINITY;
         let maxSlopePercent = Number.NEGATIVE_INFINITY;
+        let excludedCellCount = 0;
         for (let j = 0; j < cellsY; j++) {
           for (let i = 0; i < cellsX; i++) {
             const z00 = heights[j][i];
@@ -720,7 +768,16 @@
 
             const dzdx = ((z10 - z00) + (z11 - z01)) * 0.5 / cellSizeEast;
             const dzdy = ((z01 - z00) + (z11 - z10)) * 0.5 / cellSizeNorth;
-            const slopePercent = Math.hypot(dzdx, dzdy) * 100;
+            const gradientMagnitude = Math.hypot(dzdx, dzdy);
+            const surfaceAngleDegrees = Cesium.Math.toDegrees(
+              Math.atan(gradientMagnitude)
+            );
+            if (surfaceAngleDegrees > floorAngleDegrees) {
+              excludedCellCount++;
+              continue;
+            }
+
+            const slopePercent = gradientMagnitude * 100;
             cellGradients[j][i] = {
               dzdx: dzdx,
               dzdy: dzdy,
@@ -732,13 +789,13 @@
         }
 
         if (!Number.isFinite(minSlopePercent) || !Number.isFinite(maxSlopePercent)) {
-          statusEl.textContent = "Asset上で勾配を計算できる4点がありません";
+          statusEl.textContent = "床面判定できるセルがありません。範囲または許容傾斜を変更してください";
           return;
         }
         updateSlopeLegend(minSlopePercent, maxSlopePercent);
 
         let renderedCount = 0;
-        const arrowScale = Math.max(0.2, Math.min(cellSizeEast, cellSizeNorth) * 0.45);
+        const arrowScale = Math.min(cellSizeEast, cellSizeNorth) * 0.45;
         for (let j = 0; j < cellsY; j++) {
           for (let i = 0; i < cellsX; i++) {
             const gradient = cellGradients[j][i];
@@ -832,9 +889,11 @@
 
         statusEl.textContent = renderedCount > 0
           ? "可視化完了: " + renderedCount +
-            " 本 / 勾配 " + minSlopePercent.toFixed(2) + "〜" +
-            maxSlopePercent.toFixed(2) + "%"
-          : "矢印を生成できません。Asset上で3点を取り直してください";
+            " 本 (" + gridPitchMeters + " mピッチ) / 勾配 " +
+            minSlopePercent.toFixed(2) + "〜" +
+            maxSlopePercent.toFixed(2) + "% / 床面除外 " +
+            excludedCellCount.toLocaleString() + "セル"
+          : "床面セルが見つかりません。範囲または許容傾斜を変更してください";
       } catch (err) {
         console.error(err);
         statusEl.textContent = "エラー: " + (err && err.message ? err.message : String(err));
@@ -842,6 +901,8 @@
         visualizeBtn.disabled = false;
         deformBtn.disabled = !activeIonTileset;
         nextAssetBtn.disabled = ionAssetEntries.length < 2;
+        gridPitchSelect.disabled = false;
+        floorAngleSelect.disabled = false;
       }
     }
 
@@ -869,6 +930,16 @@
     clearVectorsBtn.addEventListener("click", function() {
       clearSlopeVectors();
       statusEl.textContent = "ベクトル表示を削除しました";
+    });
+    gridPitchSelect.addEventListener("change", function() {
+      clearSlopeVectors();
+      statusEl.textContent = gridPitchSelect.value +
+        " mピッチに変更しました。再度可視化してください";
+    });
+    floorAngleSelect.addEventListener("change", function() {
+      clearSlopeVectors();
+      statusEl.textContent = "床面許容傾斜を " + floorAngleSelect.value +
+        "° に変更しました。再度可視化してください";
     });
 
     const clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
