@@ -153,11 +153,6 @@
     <div id="cesiumContainer"></div>
     <section id="guide" aria-label="喫煙所への案内">
         <h1>喫煙所へのご案内</h1>
-        <p class="subtitle">BIZCORE飯田橋から使える喫煙所</p>
-        <div class="summary">
-            <strong id="distanceText">両方のルート</strong>
-            <span id="routeSummary">常時表示中<br>目白通り経由</span>
-        </div>
 
         <div class="place" id="showStart">
             <span class="pin">出</span>
@@ -166,12 +161,12 @@
 
         <div class="place destination" id="showPureWood">
             <span class="pin">着</span>
-            <span><b>ピュアウッドガーデン</b><small>営業時間：午前9時～午後2時</small></span>
+            <span><b>ピュアウッドガーデン（喫煙所1）</b><small>営業時間：午前9時～午後2時</small></span>
         </div>
 
         <div class="place destination" id="showPaspa">
             <span class="pin">着</span>
-            <span><b>paspa飯田橋東口</b><small>営業時間：午前7時～午後8時</small></span>
+            <span><b>paspa飯田橋東口（喫煙所2）</b><small>営業時間：午前7時～午後8時</small></span>
         </div>
 
         <div class="actions">
@@ -181,51 +176,45 @@
 
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.127.0/Build/Cesium/Cesium.js"></script>
     <script>
-        Cesium.Ion.defaultAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJiOGQ2OThiZS1hZDkzLTQ4MjktYTZjMC0zZTJiOTZkOWI2OWQiLCJpZCI6MjUyOTUyLCJzdWIiOiJZYXN1c2hpIiwiaXNzIjoiaHR0cHM6Ly9hcGkuY2VzaXVtLmNvbSIsImF1ZCI6IlRyZWUgUmlzayBBc3Nlc3NtZW50IiwiaWF0IjoxNzgxMjQzNzk5fQ.ZXeoSgsZYAA5dt2EmqdxAhRY8XUCUZQ7viJKCOASc5o";
-
         const start = { longitude: 139.749374, latitude: 35.699066 };
         const smokingRooms = {
             purewood: {
-                name: "ピュアウッドガーデン",
+                name: "ピュアウッドガーデン（喫煙所1）",
                 longitude: 139.750076,
                 latitude: 35.698795,
-                color: "#ff7b5d",
+                color: "#f5222d",
                 hours: "営業時間：午前9時～午後2時",
                 summary: "約95m<br>徒歩 約2分",
                 googleUrl: "https://www.google.com/maps/dir/?api=1&origin=35.699066,139.749374&destination=35.698795,139.750076&travelmode=walking",
                 route: [
-                    139.749306, 35.699025,
-                    139.749401, 35.698920,
-                    139.749687, 35.698633,
-                    139.749745, 35.698659,
-                    139.749989, 35.698768,
-                    139.750067, 35.698807
+                    139.749374, 35.699066,
+                    139.749783, 35.698663,
+                    139.750031, 35.698795,
+                    139.750076, 35.698795
                 ]
             },
             paspa: {
-                name: "paspa飯田橋東口",
+                name: "paspa飯田橋東口（喫煙所2）",
                 longitude: 139.748596,
                 latitude: 35.699478,
-                color: "#34c589",
+                color: "#00a651",
                 hours: "営業時間：午前7時～午後8時",
                 summary: "約356m<br>徒歩 約6分",
                 googleUrl: "https://www.google.com/maps/dir/?api=1&origin=35.699066,139.749374&destination=35.699478,139.748596&travelmode=walking",
                 route: [
                     139.749374, 35.699066,
-                    139.749300, 35.699120,
-                    139.749230, 35.699200,
-                    139.749100, 35.699250,
-                    139.748980, 35.699330,
-                    139.748860, 35.699420,
-                    139.748780, 35.699475,
-                    139.748730, 35.699491,
-                    139.748677, 35.699452,
-                    139.748646, 35.699430
+                    139.749211, 35.699212,
+                    139.749141, 35.699267,
+                    139.749083, 35.699194, // Pedestrian bridge crossing
+                    139.749026, 35.699122,
+                    139.748640, 35.699422,
+                    139.748596, 35.699478
                 ]
             }
         };
 
         const viewer = new Cesium.Viewer("cesiumContainer", {
+            baseLayer: false,
             animation: false,
             timeline: false,
             baseLayerPicker: false,
@@ -239,14 +228,16 @@
         });
 
         viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
-            url: "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-            credit: "&copy; OpenStreetMap contributors &copy; CARTO"
+            url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+            maximumLevel: 19,
+            credit: "&copy; Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), OpenStreetMap contributors, and the GIS User Community"
         }));
 
         viewer.scene.globe.depthTestAgainstTerrain = false;
         viewer.scene.globe.enableLighting = false;
+        viewer.scene.screenSpaceCameraController.minimumZoomDistance = 100;
 
-        function addPlace(place, name, color, symbol) {
+        function addPlace(place, name, color) {
             return viewer.entities.add({
                 name,
                 position: Cesium.Cartesian3.fromDegrees(place.longitude, place.latitude),
@@ -259,7 +250,7 @@
                     disableDepthTestDistance: Number.POSITIVE_INFINITY
                 },
                 label: {
-                    text: symbol + "  " + name,
+                    text: name,
                     font: "bold 15px sans-serif",
                     fillColor: Cesium.Color.WHITE,
                     showBackground: true,
@@ -273,8 +264,6 @@
         }
 
         const routePolylines = {};
-        const routeSummary = document.getElementById("routeSummary");
-        const distanceText = document.getElementById("distanceText");
         const googleNavLink = document.getElementById("googleNavLink");
 
         function addRoute(key, room) {
@@ -282,21 +271,21 @@
                 name: room.name,
                 polyline: {
                     positions: Cesium.Cartesian3.fromDegreesArray(room.route),
-                    width: key === "purewood" ? 10 : 8,
+                    width: 12,
                     clampToGround: true,
-                    material: new Cesium.PolylineGlowMaterialProperty({
-                        color: Cesium.Color.fromCssColorString(key === "purewood" ? "#ff7b5d" : "#34c589"),
-                        glowPower: 0.18,
-                        taperPower: 0.4
+                    material: new Cesium.PolylineOutlineMaterialProperty({
+                        color: Cesium.Color.fromCssColorString(room.color),
+                        outlineColor: Cesium.Color.fromCssColorString("#17212b"),
+                        outlineWidth: 3
                     })
                 }
             });
             routePolylines[key] = polyline;
         }
 
-        const startEntity = addPlace(start, "BIZCORE飯田橋", "#2389ff", "出");
-        const purewoodEntity = addPlace(smokingRooms.purewood, smokingRooms.purewood.name, smokingRooms.purewood.color, "着");
-        const paspaEntity = addPlace(smokingRooms.paspa, smokingRooms.paspa.name, smokingRooms.paspa.color, "着");
+        const startEntity = addPlace(start, "Bentley Systems", "#2389ff");
+        const purewoodEntity = addPlace(smokingRooms.purewood, "喫煙所1", smokingRooms.purewood.color);
+        const paspaEntity = addPlace(smokingRooms.paspa, "喫煙所2", smokingRooms.paspa.color);
 
         addRoute("purewood", smokingRooms.purewood);
         addRoute("paspa", smokingRooms.paspa);
@@ -315,29 +304,18 @@
 
             const cartesianPoints = Cesium.Cartesian3.fromDegreesArray(routePoints);
             const boundingSphere = Cesium.BoundingSphere.fromPoints(cartesianPoints);
-            const distance = Math.max(260, Math.min(650, boundingSphere.radius * 5.5));
+            const distance = Math.max(550, boundingSphere.radius * 6);
 
             viewer.camera.flyToBoundingSphere(boundingSphere, {
                 duration: 1.7,
                 offset: new Cesium.HeadingPitchRange(
                     Cesium.Math.toRadians(0),
-                    Cesium.Math.toRadians(-35),
+                    Cesium.Math.toRadians(-90),
                     distance
                 )
             });
         }
 
-        Object.entries(routePolylines).forEach(([routeKey, entity]) => {
-            entity.polyline.width = 6;
-            entity.polyline.material = new Cesium.PolylineGlowMaterialProperty({
-                color: Cesium.Color.fromCssColorString(smokingRooms[routeKey].color),
-                glowPower: 0.18,
-                taperPower: 0.5
-            });
-        });
-
-        distanceText.innerHTML = "両方のルート";
-        routeSummary.innerHTML = "常時表示中<br>目白通り経由";
         googleNavLink.href = smokingRooms.purewood.googleUrl;
 
         fitToRoutes();
