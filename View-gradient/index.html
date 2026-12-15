@@ -71,6 +71,26 @@
       font-weight: 600;
     }
 
+    #vectorLengthControl, #vectorWidthControl {
+      display: grid;
+      grid-template-columns: auto 1fr 38px;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    #vectorLength, #vectorWidth {
+      min-width: 0;
+      width: 100%;
+    }
+
+    #vectorLengthValue, #vectorWidthValue {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
     #gridPitch, #floorAngle {
       flex: 1;
       min-width: 0;
@@ -139,6 +159,16 @@
         <option value="30">30°</option>
       </select>
     </label>
+    <label id="vectorLengthControl" for="vectorLength">
+      ベクトルの大きさ
+      <input id="vectorLength" type="range" min="25" max="300" step="25" value="100" />
+      <output id="vectorLengthValue" for="vectorLength">100%</output>
+    </label>
+    <label id="vectorWidthControl" for="vectorWidth">
+      ベクトルの太さ
+      <input id="vectorWidth" type="range" min="1" max="20" step="1" value="6" />
+      <output id="vectorWidthValue" for="vectorWidth">6 px</output>
+    </label>
     <button id="visualizeBtn" type="button">勾配ベクトルを可視化</button>
     <button id="clearVectorsBtn" type="button">ベクトル表示を削除</button>
     <div id="slopeLegend">
@@ -165,6 +195,10 @@
     const deformBtn = document.getElementById("deformBtn");
     const gridPitchSelect = document.getElementById("gridPitch");
     const floorAngleSelect = document.getElementById("floorAngle");
+    const vectorLengthInput = document.getElementById("vectorLength");
+    const vectorLengthValue = document.getElementById("vectorLengthValue");
+    const vectorWidthInput = document.getElementById("vectorWidth");
+    const vectorWidthValue = document.getElementById("vectorWidthValue");
     const visualizeBtn = document.getElementById("visualizeBtn");
     const clearVectorsBtn = document.getElementById("clearVectorsBtn");
     nextAssetBtn.disabled = true;
@@ -179,6 +213,9 @@
 
     let slopeArrowEntities = [];
     let slopeArrowBasePositions = [];
+    let slopeArrowVectors = [];
+    let vectorLengthScale = 1.0;
+    let vectorWidth = 6;
     let rectangleEntity = null;
     let rubberBandEntity = null;
     let cornerPointEntities = [];
@@ -280,6 +317,61 @@
       }
       slopeArrowEntities = [];
       slopeArrowBasePositions = [];
+      slopeArrowVectors = [];
+    }
+
+    function getSlopeArrowPositions(index, scale) {
+      const arrow = slopeArrowVectors[index];
+      if (!arrow) {
+        return null;
+      }
+
+      const start = Cesium.Cartesian3.clone(arrow.start);
+      const end = Cesium.Cartesian3.add(
+        start,
+        Cesium.Cartesian3.multiplyByScalar(
+          arrow.direction,
+          arrow.length * scale,
+          new Cesium.Cartesian3()
+        ),
+        new Cesium.Cartesian3()
+      );
+
+      if (assetDeformed) {
+        return [
+          Cesium.Matrix4.multiplyByPoint(
+            assetVerticalTransform,
+            start,
+            new Cesium.Cartesian3()
+          ),
+          Cesium.Matrix4.multiplyByPoint(
+            assetVerticalTransform,
+            end,
+            new Cesium.Cartesian3()
+          )
+        ];
+      }
+
+      return [start, end];
+    }
+
+    function updateSlopeVectorLength(scale) {
+      vectorLengthScale = scale;
+      for (let i = 0; i < slopeArrowEntities.length; i++) {
+        const positions = getSlopeArrowPositions(i, vectorLengthScale);
+        if (positions) {
+          slopeArrowEntities[i].polyline.positions = positions;
+        }
+      }
+      viewer.scene.requestRender();
+    }
+
+    function updateSlopeVectorWidth(width) {
+      vectorWidth = width;
+      for (const entity of slopeArrowEntities) {
+        entity.polyline.width = vectorWidth;
+      }
+      viewer.scene.requestRender();
     }
 
     function clearRectangle() {
@@ -364,17 +456,10 @@
         ? "縦方向デフォルメ: ON (5倍・上方30m)"
         : "縦方向デフォルメ: OFF";
       for (let i = 0; i < slopeArrowEntities.length; i++) {
-        slopeArrowEntities[i].polyline.positions = slopeArrowBasePositions[i].map(
-          function(position) {
-            return enabled
-              ? Cesium.Matrix4.multiplyByPoint(
-                  assetVerticalTransform,
-                  position,
-                  new Cesium.Cartesian3()
-                )
-              : Cesium.Cartesian3.clone(position);
-          }
-        );
+        const positions = getSlopeArrowPositions(i, vectorLengthScale);
+        if (positions) {
+          slopeArrowEntities[i].polyline.positions = positions;
+        }
       }
       clearRectangle();
       viewer.scene.requestRender();
@@ -665,6 +750,8 @@
       nextAssetBtn.disabled = true;
       gridPitchSelect.disabled = true;
       floorAngleSelect.disabled = true;
+      vectorLengthInput.disabled = true;
+      vectorWidthInput.disabled = true;
       const gridPitchMeters = Number(gridPitchSelect.value);
       const floorAngleDegrees = Number(floorAngleSelect.value);
       statusEl.textContent = "選択した長方形内を " + gridPitchMeters + " m 格子で計算中...";
@@ -868,11 +955,23 @@
                 : Cesium.Cartesian3.clone(position);
             });
             slopeArrowBasePositions.push(basePositions);
+            const arrowDirection = Cesium.Cartesian3.subtract(
+              basePositions[1],
+              basePositions[0],
+              new Cesium.Cartesian3()
+            );
+            const arrowLength = Cesium.Cartesian3.magnitude(arrowDirection);
+            Cesium.Cartesian3.normalize(arrowDirection, arrowDirection);
+            slopeArrowVectors.push({
+              start: Cesium.Cartesian3.clone(basePositions[0]),
+              direction: arrowDirection,
+              length: arrowLength
+            });
             slopeArrowEntities.push(viewer.entities.add({
               name: "勾配 " + gradient.slopePercent.toFixed(2) + "%",
               polyline: {
                 positions: [startWorld, endWorld],
-                width: 6,
+                width: vectorWidth,
                 arcType: Cesium.ArcType.NONE,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 material: new Cesium.PolylineArrowMaterialProperty(
@@ -903,6 +1002,8 @@
         nextAssetBtn.disabled = ionAssetEntries.length < 2;
         gridPitchSelect.disabled = false;
         floorAngleSelect.disabled = false;
+        vectorLengthInput.disabled = false;
+        vectorWidthInput.disabled = false;
       }
     }
 
@@ -940,6 +1041,16 @@
       clearSlopeVectors();
       statusEl.textContent = "床面許容傾斜を " + floorAngleSelect.value +
         "° に変更しました。再度可視化してください";
+    });
+    vectorLengthInput.addEventListener("input", function() {
+      const percent = Number(vectorLengthInput.value);
+      vectorLengthValue.textContent = percent + "%";
+      updateSlopeVectorLength(percent / 100);
+    });
+    vectorWidthInput.addEventListener("input", function() {
+      const width = Number(vectorWidthInput.value);
+      vectorWidthValue.textContent = width + " px";
+      updateSlopeVectorWidth(width);
     });
 
     const clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
