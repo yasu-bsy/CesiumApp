@@ -124,6 +124,22 @@
         .navigate:hover {
             background: #0874dc;
         }
+        #paspaPreview {
+            position: fixed;
+            z-index: 20;
+            padding: 5px;
+            border-radius: 6px;
+            background: white;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+            pointer-events: none;
+        }
+        #paspaPreview img {
+            display: block;
+            width: auto;
+            height: auto;
+            max-width: min(210px, calc(100vw - 26px));
+            max-height: 60vh;
+        }
         #status {
             position: absolute;
             z-index: 20;
@@ -168,7 +184,7 @@
             <a class="navigate" href="https://www.google.com/maps/search/?api=1&amp;query=35.698795%2C139.750076" target="_blank" rel="noopener noreferrer">喫煙所1をGoogle マップで表示</a>
         </div>
 
-        <div class="place destination" id="showPaspa">
+        <div class="place destination" id="showPaspa" tabindex="0" aria-describedby="paspaPreview">
             <span class="pin">着</span>
             <span><b>喫煙所2</b><small>営業時間：7時～20時</small></span>
         </div>
@@ -177,6 +193,9 @@
             <a class="navigate" href="https://www.google.com/maps/search/?api=1&amp;query=35.699478%2C139.748596" target="_blank" rel="noopener noreferrer">喫煙所2をGoogle マップで表示</a>
         </div>
     </section>
+    <div id="paspaPreview" role="tooltip" hidden>
+        <img src="paspa-entrance.png" alt="喫煙所2の入口">
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.127.0/Build/Cesium/Cesium.js"></script>
     <script>
@@ -289,6 +308,38 @@
         const startEntity = addPlace(start, "Bentley Systems", "#2389ff");
         const purewoodEntity = addPlace(smokingRooms.purewood, "喫煙所1", smokingRooms.purewood.color);
         const paspaEntity = addPlace(smokingRooms.paspa, "喫煙所2", smokingRooms.paspa.color);
+
+        const paspaPreview = document.getElementById("paspaPreview");
+        const paspaGuide = document.getElementById("showPaspa");
+
+        function showPaspaPreview(x, y) {
+            paspaPreview.hidden = false;
+            const bounds = paspaPreview.getBoundingClientRect();
+            paspaPreview.style.left = `${Math.max(8, Math.min(x + 16, window.innerWidth - bounds.width - 8))}px`;
+            paspaPreview.style.top = `${Math.max(8, Math.min(y + 16, window.innerHeight - bounds.height - 8))}px`;
+        }
+
+        paspaGuide.addEventListener("pointermove", (event) => showPaspaPreview(event.clientX, event.clientY));
+        paspaGuide.addEventListener("pointerleave", () => {
+            if (document.activeElement !== paspaGuide) paspaPreview.hidden = true;
+        });
+        paspaGuide.addEventListener("focus", () => {
+            const bounds = paspaGuide.getBoundingClientRect();
+            showPaspaPreview(bounds.right, bounds.top);
+        });
+        paspaGuide.addEventListener("blur", () => { paspaPreview.hidden = true; });
+
+        const hoverHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+        hoverHandler.setInputAction((movement) => {
+            const picked = viewer.scene.pick(movement.endPosition);
+            if (Cesium.defined(picked) && picked.id === paspaEntity) {
+                const bounds = viewer.scene.canvas.getBoundingClientRect();
+                showPaspaPreview(bounds.left + movement.endPosition.x, bounds.top + movement.endPosition.y);
+            } else {
+                paspaPreview.hidden = true;
+            }
+        }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+        viewer.scene.canvas.addEventListener("pointerleave", () => { paspaPreview.hidden = true; });
 
         [
             { entity: purewoodEntity, image: "qr-purewood.png", offset: 110 },
