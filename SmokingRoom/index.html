@@ -98,7 +98,7 @@
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 8px;
-            margin-top: 17px;
+            margin-top: 8px;
         }
         button, .navigate {
             box-sizing: border-box;
@@ -156,21 +156,25 @@
 
         <div class="place" id="showStart">
             <span class="pin">出</span>
-            <span><b>BIZCORE飯田橋</b></span>
+            <span><b>Bentley Systems</b></span>
         </div>
 
         <div class="place destination" id="showPureWood">
             <span class="pin">着</span>
-            <span><b>ピュアウッドガーデン（喫煙所1）</b><small>営業時間：午前9時～午後2時</small></span>
+            <span><b>喫煙所1</b><small>営業時間：9時～14時</small></span>
+        </div>
+
+        <div class="actions">
+            <a class="navigate" href="https://www.google.com/maps/search/?api=1&amp;query=35.698795%2C139.750076" target="_blank" rel="noopener noreferrer">喫煙所1をGoogle マップで表示</a>
         </div>
 
         <div class="place destination" id="showPaspa">
             <span class="pin">着</span>
-            <span><b>paspa飯田橋東口（喫煙所2）</b><small>営業時間：午前7時～午後8時</small></span>
+            <span><b>喫煙所2</b><small>営業時間：7時～20時</small></span>
         </div>
 
         <div class="actions">
-            <a id="googleNavLink" class="navigate" href="https://www.google.com/maps/dir/?api=1&origin=35.699066,139.749374&destination=35.698795,139.750076&travelmode=walking" target="_blank" rel="noopener noreferrer">Google マップで徒歩ナビを開く</a>
+            <a class="navigate" href="https://www.google.com/maps/search/?api=1&amp;query=35.699478%2C139.748596" target="_blank" rel="noopener noreferrer">喫煙所2をGoogle マップで表示</a>
         </div>
     </section>
 
@@ -183,9 +187,8 @@
                 longitude: 139.750076,
                 latitude: 35.698795,
                 color: "#f5222d",
-                hours: "営業時間：午前9時～午後2時",
+                hours: "営業時間：9時～14時",
                 summary: "約95m<br>徒歩 約2分",
-                googleUrl: "https://www.google.com/maps/dir/?api=1&origin=35.699066,139.749374&destination=35.698795,139.750076&travelmode=walking",
                 route: [
                     139.749374, 35.699066,
                     139.749783, 35.698663,
@@ -198,16 +201,17 @@
                 longitude: 139.748596,
                 latitude: 35.699478,
                 color: "#00a651",
-                hours: "営業時間：午前7時～午後8時",
+                hours: "営業時間：7時～20時",
                 summary: "約356m<br>徒歩 約6分",
-                googleUrl: "https://www.google.com/maps/dir/?api=1&origin=35.699066,139.749374&destination=35.699478,139.748596&travelmode=walking",
                 route: [
                     139.749374, 35.699066,
-                    139.749211, 35.699212,
-                    139.749141, 35.699267,
-                    139.749083, 35.699194, // Pedestrian bridge crossing
-                    139.749026, 35.699122,
-                    139.748640, 35.699422,
+                    139.749190, 35.699256,
+                    139.748994, 35.699140,
+                    139.749073, 35.699048,
+                    139.749061, 35.699038,
+                    139.748917, 35.699190,
+                    139.748778, 35.699359,
+                    139.748636, 35.699505,
                     139.748596, 35.699478
                 ]
             }
@@ -264,7 +268,6 @@
         }
 
         const routePolylines = {};
-        const googleNavLink = document.getElementById("googleNavLink");
 
         function addRoute(key, room) {
             const polyline = viewer.entities.add({
@@ -287,8 +290,72 @@
         const purewoodEntity = addPlace(smokingRooms.purewood, "喫煙所1", smokingRooms.purewood.color);
         const paspaEntity = addPlace(smokingRooms.paspa, "喫煙所2", smokingRooms.paspa.color);
 
+        [
+            { entity: purewoodEntity, image: "qr-purewood.png", offset: 110 },
+            { entity: paspaEntity, image: "qr-paspa.png", offset: -110 }
+        ].forEach(({ entity, image, offset }) => {
+            const pixelOffset = offset < 0 ? new Cesium.CallbackProperty((time) => {
+                const position = Cesium.SceneTransforms.worldToWindowCoordinates(
+                    viewer.scene, entity.position.getValue(time)
+                );
+                const guide = document.getElementById("guide").getBoundingClientRect();
+                const overlapsGuide = position &&
+                    position.x + offset + 60 > guide.left &&
+                    position.x + offset - 60 < guide.right &&
+                    position.y + 50 > guide.top &&
+                    position.y - 70 < guide.bottom;
+                return overlapsGuide ? new Cesium.Cartesian2(110, -110) : new Cesium.Cartesian2(offset, -10);
+            }, false) : new Cesium.Cartesian2(offset, -10);
+            viewer.entities.add({
+                position: entity.position,
+                billboard: {
+                    image,
+                    width: 120,
+                    height: 120,
+                    pixelOffset,
+                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY
+                }
+            });
+        });
+
         addRoute("purewood", smokingRooms.purewood);
         addRoute("paspa", smokingRooms.paspa);
+
+        [
+            {
+                name: "飯田橋駅方面",
+                arrow: [139.748617, 35.699674, 139.748462, 35.699822],
+                labelOffset: new Cesium.Cartesian2(0, -20)
+            },
+            {
+                name: "九段下駅方面",
+                arrow: [139.749718, 35.698473, 139.749862, 35.698322],
+                labelOffset: new Cesium.Cartesian2(55, -20)
+            }
+        ].forEach((direction) => {
+            viewer.entities.add({
+                name: direction.name,
+                position: Cesium.Cartesian3.fromDegrees(direction.arrow[2], direction.arrow[3]),
+                label: {
+                    text: direction.name,
+                    font: "bold 18px sans-serif",
+                    fillColor: Cesium.Color.RED,
+                    outlineColor: Cesium.Color.WHITE,
+                    outlineWidth: 3,
+                    style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                    pixelOffset: direction.labelOffset,
+                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY
+                },
+                polyline: {
+                    positions: Cesium.Cartesian3.fromDegreesArray(direction.arrow),
+                    width: 10,
+                    clampToGround: true,
+                    material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.RED)
+                }
+            });
+        });
 
         function fitToRoutes() {
             const routePoints = [];
@@ -315,8 +382,6 @@
                 )
             });
         }
-
-        googleNavLink.href = smokingRooms.purewood.googleUrl;
 
         fitToRoutes();
     </script>
